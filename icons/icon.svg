@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#1b3466"/><stop offset=".6" stop-color="#0b1a38"/><stop offset="1" stop-color="#050b18"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6e2a8"/><stop offset=".45" stop-color="#d9b25e"/><stop offset="1" stop-color="#9c7a34"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".34"/><stop offset=".5" stop-color="#9fc0ff" stop-opacity=".14"/><stop offset="1" stop-color="#ffffff" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f1d58e" stop-opacity="0"/><stop offset="1" stop-color="#f1d58e" stop-opacity=".55"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-300%" width="160%" height="700%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="url(#gold)" stroke-width="10"/>
+  <!-- Blatt aus Glas -->
+  <path d="M164 104h140l52 52v252a12 12 0 0 1-12 12H164a12 12 0 0 1-12-12V116a12 12 0 0 1 12-12z" fill="url(#glass)" stroke="#f1d58e" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M304 104v40a12 12 0 0 0 12 12h40" fill="none" stroke="#f1d58e" stroke-width="6" stroke-linejoin="round"/>
+  <g stroke="#dfe7f7" stroke-opacity=".7" stroke-width="10" stroke-linecap="round">
+    <path d="M190 190h120M190 226h140M190 262h104M190 334h132M190 370h92"/>
+  </g>
+  <!-- Scanlinie -->
+  <rect x="152" y="236" width="204" height="62" fill="url(#beam)"/>
+  <rect x="104" y="294" width="304" height="12" rx="6" fill="#f1d58e" filter="url(#glow)"/>
+  <rect x="104" y="295" width="304" height="10" rx="5" fill="url(#gold)"/>
+  <!-- Suchecken -->
+  <g fill="none" stroke="url(#gold)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M86 150V96h54M426 150V96h-54M86 362v54h54M426 362v54h-54"/>
+  </g>
+</svg>

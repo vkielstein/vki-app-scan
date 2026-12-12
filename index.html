@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>VKI Scan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#081226">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VKI Scan">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ===== Kamera ===== -->
+<section id="cam" class="screen on">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="flash"></div>
+
+  <header class="bar top glass">
+    <img src="icons/icon.svg" alt="" class="logo">
+    <span class="title">VKI Scan</span>
+    <span id="count" class="count">0 Seiten</span>
+    <span class="grow"></span>
+    <button id="btnTorch" class="ico" hidden aria-label="Licht"><svg viewBox="0 0 24 24"><path d="M9 2h6l-1 6h3l-7 14 1-9H8z"/></svg></button>
+    <button id="btnAuto" class="pill on" aria-label="Automatik">AUTO</button>
+    <button id="btnSet" class="ico" aria-label="Einstellungen"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.6 4.9-.1-2.8 2-1.6-2-3.4-2.4.8a8 8 0 0 0-2.4-1.4L15.2 2h-4l-.5 2.5a8 8 0 0 0-2.4 1.4L5.9 5.1l-2 3.4 2 1.6a8 8 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-.8a8 8 0 0 0 2.4 1.4l.5 2.5h4l.5-2.5a8 8 0 0 0 2.4-1.4l2.4.8 2-3.4z"/></svg></button>
+  </header>
+
+  <div id="hint" class="hint glass">Dokument ins Bild halten</div>
+
+  <div id="camerr" class="camerr glass" hidden>
+    <p id="camerrText">Kamera nicht verfügbar.</p>
+    <button id="btnCamRetry" class="gold">Kamera starten</button>
+  </div>
+
+  <div class="bottomwrap">
+    <div class="modes glass">
+      <button data-cm="doc" class="on">Scan</button>
+      <button data-cm="card">Visitenkarte</button>
+    </div>
+    <footer class="bar bottom glass camfoot">
+      <button id="btnThumbs" class="thumbs" aria-label="Seiten"><img id="lastThumb" alt=""><span id="thumbN">0</span></button>
+      <button id="btnShutter" class="shutter" aria-label="Aufnehmen"><span class="ring"></span><span class="core"></span></button>
+      <button id="btnFinish" class="gold finish" disabled>Abschließen</button>
+    </footer>
+  </div>
+</section>
+
+<!-- ===== Visitenkarte ===== -->
+<section id="card" class="screen">
+  <header class="bar top glass">
+    <button id="cdBack" class="small">Neu aufnehmen</button>
+    <span class="title">Visitenkarte</span>
+    <span class="grow"></span>
+    <button id="cdCrop" class="small">Zuschnitt</button>
+  </header>
+  <div class="donebody">
+    <img id="cdImg" class="cardimg" alt="">
+    <div id="cdStatus" class="status">Texterkennung läuft …</div>
+    <div class="cardform">
+      <div class="two">
+        <label>Vorname<input id="cf_given" type="text"></label>
+        <label>Nachname<input id="cf_family" type="text"></label>
+      </div>
+      <div class="two">
+        <label>Titel (z. B. Dr.)<input id="cf_prefix" type="text"></label>
+        <label>Position<input id="cf_title" type="text"></label>
+      </div>
+      <label>Firma<input id="cf_org" type="text"></label>
+      <div class="two">
+        <label>Mobil<input id="cf_mobile" type="text" inputmode="tel"></label>
+        <label>Telefon<input id="cf_phone" type="text" inputmode="tel"></label>
+      </div>
+      <div class="two">
+        <label>Fax<input id="cf_fax" type="text" inputmode="tel"></label>
+        <label>E-Mail<input id="cf_email" type="text" inputmode="email"></label>
+      </div>
+      <label>Web<input id="cf_url" type="text" inputmode="url"></label>
+      <label>Straße<input id="cf_street" type="text"></label>
+      <div class="two">
+        <label>PLZ<input id="cf_zip" type="text"></label>
+        <label>Ort<input id="cf_city" type="text"></label>
+      </div>
+      <label>Land<input id="cf_country" type="text"></label>
+    </div>
+  </div>
+  <footer class="bar bottom glass donefoot">
+    <div class="row">
+      <button id="cdSave" class="gold big" disabled>
+        <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-8 2-8 5v2h16v-2c0-3-4-5-8-5z"/></svg>
+        <span>In Kontakte speichern</span>
+      </button>
+      <button id="cdShare" class="share" disabled aria-label="Teilen">
+        <svg viewBox="0 0 24 24"><path d="M12 2l5 5h-3.5v8h-3V7H7zM4 12h3v7h10v-7h3v10H4z"/></svg>
+      </button>
+    </div>
+    <button id="cdNext" class="small">Nächste Karte</button>
+  </footer>
+</section>
+
+<!-- ===== Seite bearbeiten ===== -->
+<section id="edit" class="screen">
+  <header class="bar top glass">
+    <button id="edDone" class="gold small">Fertig</button>
+    <div class="seg">
+      <button data-mode="crop" class="on">Zuschnitt</button>
+      <button data-mode="mark">Markieren</button>
+    </div>
+    <span class="grow"></span>
+    <button id="edRot" class="ico" aria-label="Drehen"><svg viewBox="0 0 24 24"><path d="M12 4V1L7 5l5 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></button>
+    <button id="edDel" class="ico" aria-label="Seite löschen"><svg viewBox="0 0 24 24"><path d="M9 3h6l1 2h4v2H4V5h4zm-3 6h12l-1 12H7z"/></svg></button>
+  </header>
+  <div class="stage"><canvas id="edcv"></canvas></div>
+  <footer class="bar bottom glass edfoot">
+    <div id="cropTools" class="row">
+      <button id="cropFull">Ganzes Bild</button>
+      <button id="cropAuto">Automatisch</button>
+      <span class="note">Ecken oder Kanten ziehen</span>
+    </div>
+    <div id="markTools" class="row" hidden>
+      <div class="tools">
+        <button data-tool="pen" class="on" title="Stift"><svg viewBox="0 0 24 24"><path d="m3 21 1-5L16 4l4 4L8 20zM15 5l4 4"/></svg></button>
+        <button data-tool="marker" title="Marker"><svg viewBox="0 0 24 24"><path d="M5 19h14v2H5zM7 16l2-6 7-7 4 4-7 7-6 2z"/></svg></button>
+        <button data-tool="line" title="Linie"><svg viewBox="0 0 24 24"><path d="M4 20 20 4" stroke-width="2.4"/></svg></button>
+        <button data-tool="ellipse" title="Kreis"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7" fill="none" stroke-width="2.2"/></svg></button>
+        <button data-tool="text" title="Text"><svg viewBox="0 0 24 24"><path d="M4 4h16v4h-2V6h-5v12h2v2H9v-2h2V6H6v2H4z"/></svg></button>
+      </div>
+      <div class="colors"></div>
+      <button id="markUndo" class="ico" aria-label="Rückgängig"><svg viewBox="0 0 24 24"><path d="M9 5 3 10l6 5v-3.5c5 0 8 1.5 10 5.5-.5-6-4-10-10-10z"/></svg></button>
+    </div>
+  </footer>
+  <div id="textBox" class="textbox glass" hidden>
+    <input id="textIn" type="text" placeholder="Text eingeben" enterkeyhint="done" autocomplete="off">
+    <button id="textOk" class="gold small">OK</button>
+    <button id="textNo" class="small">Abbrechen</button>
+  </div>
+</section>
+
+<!-- ===== Abschluss ===== -->
+<section id="done" class="screen">
+  <header class="bar top glass">
+    <button id="dnBack" class="small">Weiter scannen</button>
+    <span class="title">Abschließen</span>
+    <span class="grow"></span>
+    <button id="dnDiscard" class="small danger">Verwerfen</button>
+  </header>
+  <div class="donebody">
+    <label class="fname">Dateiname
+      <span class="fn"><input id="dnName" type="text" autocomplete="off" spellcheck="false"><b>.pdf</b></span>
+    </label>
+    <div id="grid" class="grid"></div>
+  </div>
+  <footer class="bar bottom glass donefoot">
+    <div id="dnStatus" class="status">Wird vorbereitet …</div>
+    <div class="row">
+      <button id="dnSkipOcr" class="small" hidden>Ohne Texterkennung</button>
+      <button id="dnSave" class="gold big" disabled>
+        <svg viewBox="0 0 24 24"><path d="M10 6a6 6 0 0 1 5.6 3.8A4.5 4.5 0 1 1 17.5 19H7a5 5 0 0 1-.9-9.9A6 6 0 0 1 10 6z"/></svg>
+        <span>In OneDrive speichern</span>
+      </button>
+      <button id="dnShare" class="share" disabled aria-label="Teilen">
+        <svg viewBox="0 0 24 24"><path d="M12 2l5 5h-3.5v8h-3V7H7zM4 12h3v7h10v-7h3v10H4z"/></svg>
+      </button>
+    </div>
+    <button id="dnNew" class="small" hidden>Neuer Scan</button>
+  </footer>
+</section>
+
+<!-- ===== Einstellungen ===== -->
+<section id="set" class="sheet glass" hidden>
+  <h2>Einstellungen</h2>
+  <label class="tog"><input type="checkbox" id="setAuto"> Automatisch auslösen</label>
+  <label class="tog"><input type="checkbox" id="setOcr"> Texterkennung (durchsuchbares PDF)</label>
+  <h3>OneDrive direkt hochladen</h3>
+  <p class="note">Ohne Eintrag öffnet „In OneDrive speichern“ das Teilen-Menü: dort OneDrive bzw. „In Dateien sichern“ wählen, Ordner Scans. Mit App-Kennung lädt die App selbst hoch.</p>
+  <label>App-Kennung (Client-ID)<input id="setClient" type="text" autocomplete="off" spellcheck="false" placeholder="leer = Teilen-Menü"></label>
+  <label>Mandant (Tenant)<input id="setTenant" type="text" autocomplete="off" spellcheck="false"></label>
+  <label>Zielordner im OneDrive<input id="setFolder" type="text" autocomplete="off" spellcheck="false"></label>
+  <div class="row">
+    <button id="setLogin" class="small">Anmelden</button>
+    <button id="setLogout" class="small">Abmelden</button>
+    <span id="setAcct" class="note"></span>
+  </div>
+  <div class="row end">
+    <span id="setVer" class="note"></span>
+    <span class="grow"></span>
+    <button id="setClose" class="gold small">Schließen</button>
+  </div>
+</section>
+
+<div id="toast" class="toast glass" hidden><span id="toastText"></span><button id="toastBtn" class="small" hidden></button></div>
+
+<script src="vendor/tesseract.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
