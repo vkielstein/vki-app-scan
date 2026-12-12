@@ -1,6 +1,6 @@
 'use strict';
 /* VKI Scan – Dokumente und Visitenkarten scannen. Alles läuft im Gerät, kein Server. */
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const TEST = new URLSearchParams(location.search).has('test');
@@ -10,7 +10,7 @@ const HOLD = 700;            // ms ruhige Erkennung bis zur Auslösung
 const FP_T = 0.5;            // Schwelle "andere Seite" im Fingerabdruck
 
 /* ================= Einstellungen ================= */
-const DEF = { auto: true, ocr: true, clientId: '', tenant: 'organizations', folder: 'Scans' };
+const DEF = { auto: true, ocr: true, clientId: '', tenant: '', folder: 'Scans' };
 let S = Object.assign({}, DEF, safeJson(localStorage.getItem('vkiscan.set')));
 function safeJson(s) { try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
 const saveSet = () => localStorage.setItem('vkiscan.set', JSON.stringify(S));
@@ -394,7 +394,9 @@ function flattenOcr(data) {
 }
 async function ocrCanvas(c) {
   const w = await getWorker();
-  const r = await w.recognize(c, {}, { blocks: true, text: true });
+  // als JPEG-Datei übergeben: Kodieren und Dekodieren laufen dann nicht auf dem Bedien-Faden
+  const blob = await canvasBlob(c, 'image/jpeg', 0.92);
+  const r = await w.recognize(blob, {}, { blocks: true, text: true });
   return flattenOcr(r.data);
 }
 async function queueOcr() {
@@ -602,11 +604,11 @@ function tick(now) {
   const q = r.quad; det.res = r; det.has = !!q;
   const what = camMode === 'card' ? 'Visitenkarte' : 'Seite';
   if (q) {
-    det.lost = 0;
-    if (!det.sm) { det.sm = q.map(p => p.slice()); det.since = now; }
+    det.lost = 0; det.lostN = 0;
+    if (!det.sm) { det.sm = q.map(p => p.slice()); det.since = now; det.steady = 0; }
     else {
       let dev = 0; for (let i = 0; i < 4; i++) dev = Math.max(dev, dist(q[i], det.sm[i]));
-      if (dev / r.diag > 0.025) det.since = now;
+      if (dev / r.diag > 0.025) { det.since = now; det.steady = 0; } else det.steady++;
       for (let i = 0; i < 4; i++) { det.sm[i][0] += (q[i][0] - det.sm[i][0]) * 0.55; det.sm[i][1] += (q[i][1] - det.sm[i][1]) * 0.55; }
     }
     if (!det.armed && now - det.capAt > 1200) {      // neue Seite erst nach Pause und anhaltender Änderung
@@ -615,14 +617,18 @@ function tick(now) {
       det.hits = (moved / r.diag > 0.12 || fpd > FP_T) ? (det.hits || 0) + 1 : 0;
       if (det.hits >= 5) { det.hits = 0; arm(now); }
     }
-    const prog = det.armed && S.auto ? Math.min(1, (now - det.since) / HOLD) : 0;
+    // Automatik: Zeit UND mindestens 6 ruhige Bilder in Folge, und erst wenn die vorige Seite fertig ist
+    const busy = capWorking || capQueue.length > 0;
+    const prog = det.armed && S.auto && !busy ? Math.min(1, (now - det.since) / HOLD, det.steady / 6) : 0;
     setProgress(prog);
     hint(!det.armed ? (camMode === 'card' ? 'Nächste Karte auflegen' : 'Nächste Seite auflegen') : S.auto ? 'Ruhig halten …' : what + ' erkannt · Auslöser drücken');
     if (prog >= 1 && !capturing) capture();
     drawOverlay(det.sm, r);
   } else {
     if (!det.lost) det.lost = now;
-    if (now - det.lost > 350) { det.sm = null; if (!det.armed && now - det.capAt > 600) arm(now); }
+    det.lostN = (det.lostN || 0) + 1;
+    // als "Blatt weg" gilt erst: über 350 ms UND mindestens 4 Bilder in Folge ohne Erkennung
+    if (now - det.lost > 350 && det.lostN >= 4) { det.sm = null; det.steady = 0; if (!det.armed && now - det.capAt > 600) arm(now); }
     setProgress(0);
     hint(camMode === 'card' ? 'Visitenkarte auf dunklen Grund legen' : 'Dokument ins Bild halten');
     drawOverlay(det.lost && now - det.lost < 350 ? det.sm : null, r);
@@ -631,9 +637,17 @@ function tick(now) {
 
 /* ================= Aufnahme ================= */
 function defaultQuad(w, h) { const mx = w * 0.08, my = h * 0.08; return [[mx, my], [w - mx, my], [w - mx, h - my], [mx, h - my]]; }
-async function capture() {
+function visibleQuad(vw, vh) {          // genau der Ausschnitt, den der Bildschirm zeigt (object-fit: cover)
+  const cw = ov.clientWidth || vw, ch = ov.clientHeight || vh, s = Math.max(cw / vw, ch / vh);
+  const w = Math.min(vw, cw / s), h = Math.min(vh, ch / s), x = (vw - w) / 2, y = (vh - h) / 2;
+  return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+}
+/* Auslösen nimmt nur das Bild und kehrt sofort zurück; die Verarbeitung läuft danach in einer Warteschlange.
+   So reagiert der Knopf immer, auch wenn die vorige Seite noch verarbeitet wird. */
+const capQueue = []; let capWorking = false;
+function capture(manual) {
   if (capturing || !video.videoWidth) return;
-  capturing = true;
+  capturing = true; setTimeout(() => { capturing = false; }, 250);
   try {
     const vw = video.videoWidth, vh = video.videoHeight;
     const raw = mkCanvas(vw, vh); raw.getContext('2d').drawImage(video, 0, 0, vw, vh);
@@ -645,23 +659,33 @@ async function capture() {
       det.capQuad = det.sm.map(p => p.slice()); det.capFp = fingerprint(r.g, r.w, r.h, det.sm);
     } else { det.capQuad = null; det.capFp = null; }
     det.armed = false; det.capAt = performance.now(); det.hits = 0;
-    const found = !!quad;
-    const p = { id: newId(), kind: camMode, rawW: vw, rawH: vh, quad: quad || defaultQuad(vw, vh), rot: 0, annots: [], ocr: null, ver: 0 };
-    p.rawBlob = await canvasBlob(raw, 'image/jpeg', 0.92);
-    await rewarp(p, raw);
-    if (camMode === 'card') {
-      card = p; await refreshThumb(p); openCard();
-      if (!found) openEditor(p, 'crop');
-      return;
+    capQueue.push({ raw, vw, vh, quad, found: !!quad, mode: camMode, manual: !!manual });
+    processQueue();
+  } catch (e) { console.error(e); toast('Aufnahme fehlgeschlagen: ' + (e.message || e)); }
+}
+async function processQueue() {
+  if (capWorking) return; capWorking = true;
+  try {
+    while (capQueue.length) {
+      const j = capQueue.shift();
+      try { await processCapture(j); } catch (e) { console.error(e); toast('Aufnahme fehlgeschlagen: ' + (e.message || e)); }
     }
-    p.n = (pages.reduce((m, x) => Math.max(m, x.n || 0), 0)) + 1;
-    pages.push(p);
-    await pageChanged(p);
-    if (found) toast(`Seite ${pages.length} erfasst`, 'Korrigieren', () => openEditor(p, 'crop'), 2800);
-    else openEditor(p, 'crop');
-  } catch (e) {
-    console.error(e); toast('Aufnahme fehlgeschlagen: ' + (e.message || e));
-  } finally { capturing = false; }
+  } finally { capWorking = false; }
+}
+async function processCapture(j) {
+  const p = { id: newId(), kind: j.mode, rawW: j.vw, rawH: j.vh, quad: j.quad || visibleQuad(j.vw, j.vh), rot: 0, annots: [], ocr: null, ver: 0 };
+  p.rawBlob = await canvasBlob(j.raw, 'image/jpeg', 0.92);
+  await rewarp(p, j.raw);
+  j.raw.width = j.raw.height = 1;      // Speicher freigeben
+  if (j.mode === 'card') {
+    card = p; await refreshThumb(p); openCard();
+    if (!j.found) openEditor(p, 'crop');
+    return;
+  }
+  p.n = (pages.reduce((m, x) => Math.max(m, x.n || 0), 0)) + 1;
+  pages.push(p);
+  await pageChanged(p);
+  if (screen === 'cam') toast(`Seite ${pages.length} erfasst${j.found ? '' : ' (ganzer Ausschnitt)'}`, 'Korrigieren', () => openEditor(p, 'crop'), 2800);
 }
 function renderCamStrip() {
   const n = pages.length;
@@ -841,21 +865,36 @@ function commitText() {
 
 /* ================= Abschluss ================= */
 let prepared = null, preparing = false, skipOcr = false, savedOnce = false;
-function openDone() {
+function openDone(name) {
   if (!pages.length) return;
-  $('#dnName').value = 'VKI-Scan_' + stamp(new Date());
+  $('#dnName').value = typeof name === 'string' ? name : 'VKI-Scan_' + stamp(new Date());
   savedOnce = false; skipOcr = false; $('#dnNew').hidden = true;
   show('done'); stopCamera(); renderGrid(); prepare();
 }
 function renderGrid() {
   const g = $('#grid'); g.innerHTML = '';
   pages.forEach((p, i) => {
-    const b = document.createElement('button'); b.className = 'tile';
-    b.innerHTML = `<img alt=""><b>${i + 1}</b><i>${p.ocr ? (p.ocr.err ? 'ohne Text' : 'Text') : S.ocr ? 'OCR …' : ''}</i>`;
+    const b = document.createElement('div'); b.className = 'tile'; b.setAttribute('role', 'button');
+    b.innerHTML = `<img alt=""><b>${i + 1}</b><i>${p.ocr ? (p.ocr.err ? 'ohne Text' : 'Text') : S.ocr ? 'OCR …' : ''}</i>` +
+      `<button class="x" aria-label="Seite ${i + 1} löschen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
     b.querySelector('img').src = p.thumb || '';
     b.onclick = () => openEditor(p, 'crop');
+    b.querySelector('.x').onclick = e => { e.stopPropagation(); removePage(p); };
     g.appendChild(b);
   });
+}
+async function removePage(p) {             // sofort löschen, mit Rückgängig
+  const i = pages.indexOf(p); if (i < 0) return;
+  pages.splice(i, 1); changeTick++;
+  await DB.del(p.id).catch(() => { });
+  renderCamStrip();
+  if (!pages.length) { show('cam'); }
+  else { renderGrid(); prepare(); }
+  toast(`Seite ${i + 1} gelöscht`, 'Rückgängig', async () => {
+    pages.splice(Math.min(i, pages.length), 0, p); changeTick++;
+    await persist(p); renderCamStrip();
+    if (screen !== 'done') openDone(); else { renderGrid(); prepare(); }
+  }, 5000);
 }
 function ocrPending() { return S.ocr && !ocrBroken && !skipOcr && pages.some(p => !p.ocr); }
 function updateDoneStatus() {
@@ -911,45 +950,60 @@ async function newScan() {
 }
 function afterSaved() { savedOnce = true; $('#dnNew').hidden = false; $('#dnStatus').textContent = 'In OneDrive gespeichert'; $('#dnStatus').className = 'status ok'; }
 
-/* ================= OneDrive direkt (optional, braucht App-Kennung) ================= */
+/* ================= OneDrive direkt =================
+   Speichert ohne Rückfrage in OneDrive/<Zielordner> des angemeldeten Kontos. Anmeldung einmal je Gerät;
+   danach erneuert die App die Anmeldung selbst (still, ohne Eingabe, solange die Microsoft-Sitzung besteht). */
+const APP_CLIENT = '';                                        // App-Kennung VKI Scan (Entra)
+const APP_TENANT = '4bf5d1c2-6e85-4bae-9a5c-82f67c578c00';    // Mandant Everstone/Kielstein
+const CID = () => S.clientId || APP_CLIENT;
+const TEN = () => (S.tenant && S.tenant !== 'organizations') ? S.tenant : APP_TENANT;
 const REDIRECT = location.origin + location.pathname;
 const SCOPE = 'Files.ReadWrite offline_access openid profile';
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const tok = () => safeJson(localStorage.getItem('vkiscan.tok'));
-async function login() {
-  if (!S.clientId) { toast('Erst App-Kennung eintragen'); return; }
+async function login(silent) {
+  if (!CID()) { toast('OneDrive-Anbindung fehlt (App-Kennung)'); return; }
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
-  sessionStorage.setItem('vkiscan.pkce', JSON.stringify({ verifier, state }));
-  localStorage.setItem('vkiscan.pkce', JSON.stringify({ verifier, state }));
-  const q = new URLSearchParams({ client_id: S.clientId, response_type: 'code', redirect_uri: REDIRECT, response_mode: 'query', scope: SCOPE, code_challenge: challenge, code_challenge_method: 'S256', state });
-  location.href = `https://login.microsoftonline.com/${encodeURIComponent(S.tenant || 'organizations')}/oauth2/v2.0/authorize?${q}`;
+  const pk = JSON.stringify({ verifier, state, silent: !!silent });
+  sessionStorage.setItem('vkiscan.pkce', pk); localStorage.setItem('vkiscan.pkce', pk);
+  const q = new URLSearchParams({ client_id: CID(), response_type: 'code', redirect_uri: REDIRECT, response_mode: 'query', scope: SCOPE, code_challenge: challenge, code_challenge_method: 'S256', state });
+  if (silent) q.set('prompt', 'none');
+  location.href = `https://login.microsoftonline.com/${encodeURIComponent(TEN())}/oauth2/v2.0/authorize?${q}`;
 }
 async function tokenRequest(params) {
-  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(S.tenant || 'organizations')}/oauth2/v2.0/token`, {
+  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(TEN())}/oauth2/v2.0/token`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(Object.assign({ client_id: S.clientId, scope: SCOPE }, params)),
+    body: new URLSearchParams(Object.assign({ client_id: CID(), scope: SCOPE }, params)),
   });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error_description || j.error || 'Anmeldung fehlgeschlagen');
-  const t = { access: j.access_token, refresh: j.refresh_token || tok().refresh, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  const t = { access: j.access_token, refresh: j.refresh_token || tok().refresh, exp: Date.now() + (j.expires_in || 3600) * 1000, had: true };
   localStorage.setItem('vkiscan.tok', JSON.stringify(t)); return t;
 }
 async function handleRedirect() {
   const u = new URL(location.href), code = u.searchParams.get('code'), err = u.searchParams.get('error');
   if (!code && !err) return;
   history.replaceState(null, '', REDIRECT + (TEST ? '?test=1' : ''));
-  if (err) { toast('Anmeldung abgebrochen: ' + (u.searchParams.get('error_description') || err).slice(0, 120)); return; }
   const pk = safeJson(sessionStorage.getItem('vkiscan.pkce') || localStorage.getItem('vkiscan.pkce'));
   localStorage.removeItem('vkiscan.pkce'); sessionStorage.removeItem('vkiscan.pkce');
+  if (err) {
+    // stille Anmeldung nicht möglich: einmal mit Eingabe anmelden, die Datei wartet im Gerätespeicher
+    if (pk.silent && /login_required|interaction_required|consent_required|no_account|AADSTS50058/i.test(err + ' ' + (u.searchParams.get('error_description') || ''))) { login(false); return 'redirect'; }
+    toast('Anmeldung abgebrochen: ' + (u.searchParams.get('error_description') || err).slice(0, 120)); return;
+  }
   if (!pk.verifier || pk.state !== u.searchParams.get('state')) { toast('Anmeldung ungültig, bitte erneut'); return; }
   try {
     await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: pk.verifier });
-    toast('Mit OneDrive verbunden');
     const pend = await DB.get('pending').catch(() => null);
-    if (pend && pend.blob) { await DB.rm('pending'); await uploadFile(new File([pend.blob], pend.name, { type: 'application/pdf' })); }
-  } catch (e) { toast('Anmeldung fehlgeschlagen: ' + e.message); }
+    if (pend && pend.blob) {
+      await DB.rm('pending');
+      await uploadFile(new File([pend.blob], pend.name, { type: 'application/pdf' }));
+      return pend.name.replace(/\.pdf$/i, '');
+    }
+    toast('Mit OneDrive verbunden');
+  } catch (e) { toast('OneDrive: ' + e.message); }
 }
 async function accessToken() {
   const t = tok();
@@ -959,7 +1013,7 @@ async function accessToken() {
 }
 async function uploadFile(file) {
   const at = await accessToken();
-  if (!at) { await DB.set('pending', { blob: file, name: file.name }); toast('Anmeldung bei OneDrive …'); await sleep(400); return login(); }
+  if (!at) { await DB.set('pending', { blob: file, name: file.name }); $('#dnStatus').textContent = 'Anmeldung bei OneDrive …'; await sleep(300); return login(!!tok().had); }
   const path = (S.folder || 'Scans').replace(/^\/+|\/+$/g, '').split('/').map(encodeURIComponent).join('/');
   const base = `https://graph.microsoft.com/v1.0/me/drive/root:/${path}/${encodeURIComponent(file.name)}:`;
   $('#dnStatus').textContent = 'Lade in OneDrive …';
@@ -1148,25 +1202,27 @@ function openSettings() {
   $('#setAuto').checked = S.auto; $('#setOcr').checked = S.ocr;
   $('#setClient').value = S.clientId; $('#setTenant').value = S.tenant; $('#setFolder').value = S.folder;
   $('#setVer').textContent = 'Version ' + VERSION;
-  const t = tok(); $('#setAcct').textContent = S.clientId ? (t.refresh ? 'verbunden' : 'nicht angemeldet') : '';
+  const t = tok(); $('#setAcct').textContent = CID() ? (t.refresh ? 'verbunden' : 'nicht angemeldet') : 'Anbindung fehlt';
   $('#set').hidden = false;
 }
 function closeSettings() {
   S.auto = $('#setAuto').checked; S.ocr = $('#setOcr').checked;
   const cid = $('#setClient').value.trim(); if (cid !== S.clientId) localStorage.removeItem('vkiscan.tok');
-  S.clientId = cid; S.tenant = $('#setTenant').value.trim() || 'organizations'; S.folder = $('#setFolder').value.trim() || 'Scans';
+  S.clientId = cid; S.tenant = $('#setTenant').value.trim(); S.folder = $('#setFolder').value.trim() || 'Scans';
   saveSet(); $('#set').hidden = true; syncAuto(); queueOcr();
 }
 function syncAuto() { $('#btnAuto').classList.toggle('on', S.auto); $('#btnAuto').textContent = S.auto ? 'AUTO' : 'MANUELL'; }
 
 /* ================= Verdrahtung ================= */
-$('#btnShutter').onclick = () => capture();
+// pointerdown statt click: löst beim Antippen aus, ohne die Verzögerung des Klick-Ereignisses
+$('#btnShutter').addEventListener('pointerdown', e => { e.preventDefault(); capture(true); });
+$('#btnShutter').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); capture(true); } });
 $('#btnFinish').onclick = openDone;
 $('#btnThumbs').onclick = () => { if (pages.length) openDone(); };
 $('#btnAuto').onclick = () => { S.auto = !S.auto; saveSet(); syncAuto(); det.since = performance.now(); };
 $('#btnSet').onclick = openSettings;
 $('#setClose').onclick = closeSettings;
-$('#setLogin').onclick = () => { closeSettings(); login(); };
+$('#setLogin').onclick = () => { closeSettings(); login(false); };
 $('#setLogout').onclick = () => { localStorage.removeItem('vkiscan.tok'); $('#setAcct').textContent = 'abgemeldet'; };
 $('#btnCamRetry').onclick = () => { stopCamera(); startCamera(); };
 $('#btnTorch').onclick = () => { if (!track) return; torchOn = !torchOn; track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => { }); $('#btnTorch').classList.toggle('pill', torchOn); };
@@ -1219,9 +1275,12 @@ $('#dnSkipOcr').onclick = () => { skipOcr = true; updateDoneStatus(); prepare();
 $('#dnSave').onclick = () => {
   if (!prepared) return;
   const f = pdfFile();
-  if (S.clientId) { uploadFile(f).catch(e => { $('#dnStatus').textContent = 'Upload fehlgeschlagen: ' + e.message; toast('Upload fehlgeschlagen, bitte Teilen nutzen'); }); return; }
-  toast(IOS ? 'Im Menü „In Dateien sichern“ → OneDrive → Scans' : 'Im Menü OneDrive wählen → Ordner Scans', null, null, 5000);
-  shareFile(f, f.name).then(ok => { if (ok) { savedOnce = true; $('#dnNew').hidden = false; } });
+  if (!CID()) { toast('OneDrive-Anbindung fehlt noch, bitte Teilen nutzen', 'Teilen', () => shareFile(f, f.name), 6000); return; }
+  $('#dnSave').disabled = true;
+  uploadFile(f).catch(e => {
+    $('#dnStatus').textContent = 'Nicht gespeichert: ' + e.message; $('#dnStatus').className = 'status';
+    toast('OneDrive nicht erreichbar', 'Teilen', () => shareFile(f, f.name), 8000);
+  }).finally(() => { $('#dnSave').disabled = !prepared; });
 };
 $('#dnShare').onclick = () => { if (prepared) { const f = pdfFile(); shareFile(f, f.name).then(ok => { if (ok) $('#dnNew').hidden = false; }); } };
 $('#cdBack').onclick = () => { card = null; show('cam'); };
@@ -1245,10 +1304,21 @@ document.addEventListener('visibilitychange', () => {
     if (pages.length) toast(`Laufender Scan mit ${pages.length} ${pages.length === 1 ? 'Seite' : 'Seiten'} fortgesetzt`, 'Verwerfen', () => { if (confirm('Verwerfen?')) newScan(); }, 5000);
   } catch (e) { console.warn('Wiederherstellen', e); }
   renderCamStrip();
-  await handleRedirect();
-  show('cam');
+  const back = await handleRedirect();
+  if (back === 'redirect') return;                       // Anmeldung läuft weiter
+  if (back && pages.length) { openDone(back); afterSaved(); }
+  else show('cam');
   loop();
   if (S.ocr) getWorker().catch(e => console.warn('OCR', e));   // vorwärmen
   queueOcr();
-  if ('serviceWorker' in navigator && !TEST && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && !TEST && location.protocol === 'https:') {
+    const hadCtl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => { });
+    // neue Fassung übernommen: einmal neu laden, sobald die Kamera ruhig ist (Seiten liegen im Gerätespeicher)
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtl) return;
+      const go = () => (screen === 'cam' && !capWorking && !capQueue.length) ? location.reload() : setTimeout(go, 2000);
+      go();
+    });
+  }
 })();

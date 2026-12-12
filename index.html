@@ -178,9 +178,9 @@
   <label class="tog"><input type="checkbox" id="setAuto"> Automatisch auslösen</label>
   <label class="tog"><input type="checkbox" id="setOcr"> Texterkennung (durchsuchbares PDF)</label>
   <h3>OneDrive direkt hochladen</h3>
-  <p class="note">Ohne Eintrag öffnet „In OneDrive speichern“ das Teilen-Menü: dort OneDrive bzw. „In Dateien sichern“ wählen, Ordner Scans. Mit App-Kennung lädt die App selbst hoch.</p>
-  <label>App-Kennung (Client-ID)<input id="setClient" type="text" autocomplete="off" spellcheck="false" placeholder="leer = Teilen-Menü"></label>
-  <label>Mandant (Tenant)<input id="setTenant" type="text" autocomplete="off" spellcheck="false"></label>
+  <p class="note">„In OneDrive speichern“ legt das PDF ohne Rückfrage im Zielordner ab. Anmeldung einmal je Gerät, danach automatisch. Kennung und Mandant leer lassen, dann gilt die eingebaute Anbindung.</p>
+  <label>App-Kennung (Client-ID)<input id="setClient" type="text" autocomplete="off" spellcheck="false" placeholder="eingebaut"></label>
+  <label>Mandant (Tenant)<input id="setTenant" type="text" autocomplete="off" spellcheck="false" placeholder="eingebaut"></label>
   <label>Zielordner im OneDrive<input id="setFolder" type="text" autocomplete="off" spellcheck="false"></label>
   <div class="row">
     <button id="setLogin" class="small">Anmelden</button>

@@ -98,6 +98,10 @@ input[type=text]:focus{outline:none;border-color:var(--gold)}
 .tile img{width:100%;height:100%;object-fit:contain;display:block;background:#1a2440}
 .tile b{position:absolute;left:6px;bottom:6px;background:rgba(8,18,38,.8);color:var(--gold2);border-radius:8px;
   padding:2px 7px;font-size:12px}
+.tile{cursor:pointer}
+.tile .x{position:absolute;top:6px;right:6px;width:34px;height:34px;padding:8px;border-radius:50%;
+  background:#d52b1e;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45)}
+.tile .x svg{fill:none;stroke:#fff;stroke-width:3.2;stroke-linecap:round}
 .tile i{position:absolute;right:6px;bottom:6px;font-style:normal;font-size:11px;background:rgba(8,18,38,.8);
   color:var(--mute);border-radius:8px;padding:2px 6px}
 .donefoot{flex-direction:column;align-items:stretch;gap:10px}
