@@ -1,5 +1,61 @@
-node_modules/
+# Zugangsdaten und Schluessel
+*.key
+*.pem
+*.pfx
+*.kdbx
+*.secret
+*.bin
+.env
+.env.*
+secrets.json
+credentials.json
+graph_token*
+*.cer
+
+# Daten, Belege, Datenbanken
+daten/
+belege/
+notfallstick/
+*.json
+*.jsonl
+*.db
+*.sqlite
+*.csv
+*.xlsx
+*.pdf
+*.jpg
+*.jpeg
+*.mp4
 *.log
-.DS_Store
+*.eml
+*.zip
+*.db-wal
+*.db-shm
+lauf/
+pc_lesen/
+
+# Archiv und Arbeitsreste
+_Archiv/
+**/_Archiv/
+**/_vorher_*/
+_vorher_*
+**/_vorher_*
+__pycache__/
+*.pyc
+venv/
+.venv/
+node_modules/
+dist/
+build/
 Thumbs.db
+desktop.ini
+.DS_Store
 .claude/
+
+# Ausnahmen (reine Konfiguration und Uebersetzungen, keine Daten)
+!package.json
+!manifest.json
+
+# Steuerdateien bleiben lokal (Repository oeffentlich, interne Pfade)
+CLAUDE.md
+STAND.md

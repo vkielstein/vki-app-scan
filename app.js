@@ -973,7 +973,7 @@ function afterSaved() { savedOnce = true; $('#dnNew').hidden = false; $('#dnStat
    Speichert ohne Rückfrage in OneDrive/<Zielordner> des angemeldeten Kontos. Anmeldung einmal je Gerät;
    danach erneuert die App die Anmeldung selbst (still, ohne Eingabe, solange die Microsoft-Sitzung besteht). */
 const APP_CLIENT = 'cc568c31-2b07-4657-be2f-1e1306d3d954';                                      // App-Kennung VKI Scan (Entra)
-const APP_TENANT = '4bf5d1c2-6e85-4bae-9a5c-82f67c578c00';    // Mandant Everstone/Kielstein
+const APP_TENANT = '4bf5d1c2-6e85-4bae-9a5c-82f67c578c00';    // Mandant
 const CID = () => S.clientId || APP_CLIENT;
 const TEN = () => (S.tenant && S.tenant !== 'organizations') ? S.tenant : APP_TENANT;
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
