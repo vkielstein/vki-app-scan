@@ -1,6 +1,6 @@
 'use strict';
 /* VKI Scan – Dokumente und Visitenkarten scannen. Alles läuft im Gerät, kein Server. */
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const TEST = new URLSearchParams(location.search).has('test');
@@ -296,7 +296,7 @@ async function rawCanvasOf(p) { const im = await loadImg(p.rawBlob); const c = m
 async function rewarp(p, rawCv) {
   const cv = rawCv || await rawCanvasOf(p);
   const sd = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
-  const out = enhance(warp(sd.data, cv.width, cv.height, p.quad, p.kind === 'card' ? 1800 : 3000));
+  const out = enhance(warp(sd.data, cv.width, cv.height, p.quad, p.kind === 'card' ? 1800 : 2200));
   const oc = mkCanvas(out.width, out.height); oc.getContext('2d').putImageData(out, 0, 0);
   p.warpedBlob = await canvasBlob(oc, 'image/jpeg', 0.9); p.ww = out.width; p.wh = out.height;
   p.ocr = null; p.ver = (p.ver || 0) + 1;
@@ -405,7 +405,7 @@ async function queueOcr() {
   ocrRunning = true;
   try {
     for (; ;) {
-      const p = pages.find(x => !x.ocr);
+      const p = pages.find(x => !x.ocr && !x.pending && x.warpedBlob);
       if (!p) break;
       const ver = p.ver; updateDoneStatus();
       try {
@@ -486,7 +486,7 @@ function buildPdf(items, title) {
 async function makePdf() {
   const items = [];
   for (const p of pages) {
-    const c = await orientedCanvas(p, true, 3000);
+    const c = await orientedCanvas(p, true, 2200);
     const jb = await canvasBlob(c, 'image/jpeg', 0.85);
     items.push({ jpeg: new Uint8Array(await jb.arrayBuffer()), w: c.width, h: c.height, words: p.ocr ? p.ocr.words : [] });
   }
@@ -645,21 +645,37 @@ function visibleQuad(vw, vh) {          // genau der Ausschnitt, den der Bildsch
 /* Auslösen nimmt nur das Bild und kehrt sofort zurück; die Verarbeitung läuft danach in einer Warteschlange.
    So reagiert der Knopf immer, auch wenn die vorige Seite noch verarbeitet wird. */
 const capQueue = []; let capWorking = false;
+const RAW_MAX = 2560;                     // Arbeitsauflösung: reicht für A4 mit rund 220 dpi, 3x schneller als volle Sensorgröße
 function capture(manual) {
   if (capturing || !video.videoWidth) return;
   capturing = true; setTimeout(() => { capturing = false; }, 250);
   try {
-    const vw = video.videoWidth, vh = video.videoHeight;
+    const vw0 = video.videoWidth, vh0 = video.videoHeight, k = Math.min(1, RAW_MAX / Math.max(vw0, vh0));
+    const vw = Math.round(vw0 * k), vh = Math.round(vh0 * k);
     const raw = mkCanvas(vw, vh); raw.getContext('2d').drawImage(video, 0, 0, vw, vh);
     const fl = $('#flash'); fl.classList.add('go'); setTimeout(() => fl.classList.remove('go'), 60);
     vibrate(30);
     const r = det.res; let quad = null;
     if (det.has && det.sm && r) {
-      quad = det.sm.map(p => [p[0] * r.inv, p[1] * r.inv]);
+      quad = det.sm.map(p => [p[0] * r.inv * k, p[1] * r.inv * k]);
       det.capQuad = det.sm.map(p => p.slice()); det.capFp = fingerprint(r.g, r.w, r.h, det.sm);
     } else { det.capQuad = null; det.capFp = null; }
     det.armed = false; det.capAt = performance.now(); det.hits = 0;
-    capQueue.push({ raw, vw, vh, quad, found: !!quad, mode: camMode, manual: !!manual });
+    quad = quad || visibleQuad(vw, vh);
+    const p = { id: newId(), kind: camMode, rawW: vw, rawH: vh, quad, rot: 0, annots: [], ocr: null, ver: 0, pending: true };
+    // Sofort-Vorschau aus dem Ausschnitt, damit Zähler und Bild unten links gleich stimmen
+    const xs = quad.map(q => q[0]), ys = quad.map(q => q[1]);
+    const bx = Math.max(0, Math.min(...xs)), by = Math.max(0, Math.min(...ys)), bw = Math.min(vw, Math.max(...xs)) - bx, bh = Math.min(vh, Math.max(...ys)) - by;
+    const tf = 200 / Math.max(bw, bh), tc = mkCanvas(bw * tf, bh * tf);
+    tc.getContext('2d').drawImage(raw, bx, by, bw, bh, 0, 0, tc.width, tc.height);
+    p.thumb = tc.toDataURL('image/jpeg', 0.7);
+    if (camMode === 'card') toast('Visitenkarte wird gelesen …', null, null, 2500);
+    else {
+      p.n = (pages.reduce((m, x) => Math.max(m, x.n || 0), 0)) + 1;
+      pages.push(p); changeTick++; renderCamStrip();
+      toast(`Seite ${pages.length} erfasst${quad && det.capQuad ? '' : ' (ganzer Ausschnitt)'}`, 'Korrigieren', () => openEditor(p, 'crop'), 2800);
+    }
+    capQueue.push({ raw, p, found: !!det.capQuad, mode: camMode });
     processQueue();
   } catch (e) { console.error(e); toast('Aufnahme fehlgeschlagen: ' + (e.message || e)); }
 }
@@ -673,19 +689,19 @@ async function processQueue() {
   } finally { capWorking = false; }
 }
 async function processCapture(j) {
-  const p = { id: newId(), kind: j.mode, rawW: j.vw, rawH: j.vh, quad: j.quad || visibleQuad(j.vw, j.vh), rot: 0, annots: [], ocr: null, ver: 0 };
-  p.rawBlob = await canvasBlob(j.raw, 'image/jpeg', 0.92);
+  const p = j.p;
+  p.rawBlob = await canvasBlob(j.raw, 'image/jpeg', 0.9);
   await rewarp(p, j.raw);
   j.raw.width = j.raw.height = 1;      // Speicher freigeben
+  p.pending = false;
   if (j.mode === 'card') {
     card = p; await refreshThumb(p); openCard();
     if (!j.found) openEditor(p, 'crop');
     return;
   }
-  p.n = (pages.reduce((m, x) => Math.max(m, x.n || 0), 0)) + 1;
-  pages.push(p);
+  if (!pages.includes(p)) return;       // inzwischen gelöscht
   await pageChanged(p);
-  if (screen === 'cam') toast(`Seite ${pages.length} erfasst${j.found ? '' : ' (ganzer Ausschnitt)'}`, 'Korrigieren', () => openEditor(p, 'crop'), 2800);
+  if (ed.waitFor === p) { ed.waitFor = null; openEditor(p, 'crop'); }
 }
 function renderCamStrip() {
   const n = pages.length;
@@ -709,6 +725,7 @@ function show(name) {
 const ecv = $('#edcv'), ex = ecv.getContext('2d');
 const ed = { p: null, mode: 'crop', img: null, quad: null, quad0: null, fit: null, drag: null, tool: 'pen', color: 1, base: null, cur: null, annDirty: false, textAt: null };
 async function openEditor(p, mode) {
+  if (p.pending) { ed.waitFor = p; toast('Seite wird noch verarbeitet, öffnet gleich …', null, null, 2000); return; }
   editReturn = screen === 'edit' ? editReturn : screen;
   ed.p = p; ed.annDirty = false; ed.cur = null; ed.drag = null;
   ed.img = await loadImg(p.rawBlob);
@@ -892,16 +909,17 @@ async function removePage(p) {             // sofort löschen, mit Rückgängig
   else { renderGrid(); prepare(); }
   toast(`Seite ${i + 1} gelöscht`, 'Rückgängig', async () => {
     pages.splice(Math.min(i, pages.length), 0, p); changeTick++;
-    await persist(p); renderCamStrip();
+    if (!p.pending) await persist(p); renderCamStrip();
     if (screen !== 'done') openDone(); else { renderGrid(); prepare(); }
   }, 5000);
 }
-function ocrPending() { return S.ocr && !ocrBroken && !skipOcr && pages.some(p => !p.ocr); }
+function ocrPending() { return S.ocr && !ocrBroken && !skipOcr && pages.some(p => !p.ocr && !p.pending); }
+const anyPending = () => pages.some(p => p.pending);
 function updateDoneStatus() {
   if (screen !== 'done') return;
   const st = $('#dnStatus');
   const done = pages.filter(p => p.ocr).length;
-  if (ocrPending()) { st.textContent = `Texterkennung ${done} von ${pages.length} Seiten …`; st.className = 'status'; $('#dnSkipOcr').hidden = false; }
+  if (!anyPending() && ocrPending()) { st.textContent = `Texterkennung ${done} von ${pages.length} Seiten …`; st.className = 'status'; $('#dnSkipOcr').hidden = false; }
   else $('#dnSkipOcr').hidden = true;
   renderGridBadges();
   if (!ocrPending()) prepare();
@@ -912,6 +930,7 @@ async function prepare() {
   const sig = changeTick + ':' + pages.length;
   if (prepared && prepared.sig === sig) { setReady(true); return; }
   setReady(false);
+  if (anyPending()) { const n = pages.filter(p => p.pending).length; $('#dnStatus').textContent = `${n} ${n === 1 ? 'Seite wird' : 'Seiten werden'} verarbeitet …`; $('#dnStatus').className = 'status'; return; }
   if (ocrPending()) { if (!ocrRunning) queueOcr(); return; }
   preparing = true;
   try {
