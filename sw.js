@@ -1,5 +1,5 @@
 /* Offline-Speicher: App läuft nach dem ersten Aufruf ohne Netz. Version erhöhen = Aktualisierung. */
-const CACHE = 'vkiscan-1.1.0';
+const CACHE = 'vkiscan-1.1.1';
 const FILES = [
   './', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',

@@ -1,6 +1,6 @@
 'use strict';
 /* VKI Scan – Dokumente und Visitenkarten scannen. Alles läuft im Gerät, kein Server. */
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const TEST = new URLSearchParams(location.search).has('test');
@@ -953,11 +953,11 @@ function afterSaved() { savedOnce = true; $('#dnNew').hidden = false; $('#dnStat
 /* ================= OneDrive direkt =================
    Speichert ohne Rückfrage in OneDrive/<Zielordner> des angemeldeten Kontos. Anmeldung einmal je Gerät;
    danach erneuert die App die Anmeldung selbst (still, ohne Eingabe, solange die Microsoft-Sitzung besteht). */
-const APP_CLIENT = '';                                        // App-Kennung VKI Scan (Entra)
+const APP_CLIENT = 'cc568c31-2b07-4657-be2f-1e1306d3d954';                                      // App-Kennung VKI Scan (Entra)
 const APP_TENANT = '4bf5d1c2-6e85-4bae-9a5c-82f67c578c00';    // Mandant Everstone/Kielstein
 const CID = () => S.clientId || APP_CLIENT;
 const TEN = () => (S.tenant && S.tenant !== 'organizations') ? S.tenant : APP_TENANT;
-const REDIRECT = location.origin + location.pathname;
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPE = 'Files.ReadWrite offline_access openid profile';
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const tok = () => safeJson(localStorage.getItem('vkiscan.tok'));
