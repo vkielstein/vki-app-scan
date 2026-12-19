@@ -1,6 +1,6 @@
 /* Offline-Speicher. App-Dateien: immer zuerst aus dem Netz (neueste Fassung), ohne Netz aus dem Speicher.
    Große Bausteine (Texterkennung): aus dem Speicher, ändern sich nie. */
-const CACHE = 'vkiscan-1.2.0';
+const CACHE = 'vkiscan-1.3.0';
 const APP = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest'];
 const STATIC = [
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',

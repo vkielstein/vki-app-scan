@@ -1,6 +1,6 @@
 'use strict';
 /* VKI Scan – Dokumente und Visitenkarten scannen. Alles läuft im Gerät, kein Server. */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const TEST = new URLSearchParams(location.search).has('test');
@@ -1056,8 +1056,16 @@ async function uploadFile(file) {
 /* ================= Visitenkarte ================= */
 const CF = ['given', 'family', 'prefix', 'title', 'org', 'mobile', 'phone', 'fax', 'email', 'url', 'street', 'zip', 'city', 'country'];
 let cardVcf = null;
+// Einheit: frei eingeben; benutzte Kennwoerter merkt sich nur dieses Geraet und schlaegt sie vor (nie im Quelltext).
+const units = () => { try { return JSON.parse(localStorage.getItem('vkiscan-units') || '[]'); } catch (e) { return []; } };
+function renderUnits() { const l = $('#unitList'); l.textContent = ''; units().forEach(u => { const o = document.createElement('option'); o.value = u; l.appendChild(o); }); }
+function rememberUnit() {
+  const u = $('#cf_unit').value.trim(); if (!u) return;
+  try { localStorage.setItem('vkiscan-units', JSON.stringify([u, ...units().filter(x => x !== u)].slice(0, 40))); } catch (e) { }
+  renderUnits();
+}
 function openCard() {
-  CF.forEach(k => $('#cf_' + k).value = '');
+  CF.forEach(k => $('#cf_' + k).value = ''); $('#cf_unit').value = ''; renderUnits();
   cardVcf = null; $('#cdSave').disabled = true; $('#cdShare').disabled = true;
   renderCardImg(); show('card'); stopCamera(); cardOcr();
 }
@@ -1174,11 +1182,11 @@ function vFold(line) {                 // Zeilen über 75 Byte falten
   return out + (first ? '' : '\r\n ') + cur;
 }
 async function buildVcf() {
-  const v = {}; CF.forEach(k => v[k] = $('#cf_' + k).value.trim());
+  const v = {}; CF.concat('unit').forEach(k => v[k] = $('#cf_' + k).value.trim());
   const fn = [v.prefix, v.given, v.family].filter(Boolean).join(' ') || v.org || 'Visitenkarte';
   const L = ['BEGIN:VCARD', 'VERSION:3.0',
     `N:${vEsc(v.family)};${vEsc(v.given)};;${vEsc(v.prefix)};`, `FN:${vEsc(fn)}`];
-  if (v.org) L.push(`ORG:${vEsc(v.org)}`);
+  if (v.org || v.unit) L.push(`ORG:${vEsc(v.org)}${v.unit ? ';' + vEsc(v.unit) : ''}`);   // zweiter Teil = Abteilung
   if (v.title) L.push(`TITLE:${vEsc(v.title)}`);
   if (v.mobile) L.push(`TEL;TYPE=CELL:${vEsc(v.mobile)}`);
   if (v.phone) L.push(`TEL;TYPE=WORK,VOICE:${vEsc(v.phone)}`);
@@ -1204,9 +1212,10 @@ async function buildVcf() {
   $('#cdSave').disabled = false; $('#cdShare').disabled = false;
 }
 let vcfTimer = 0;
-CF.forEach(k => $('#cf_' + k).addEventListener('input', () => { $('#cdSave').disabled = true; clearTimeout(vcfTimer); vcfTimer = setTimeout(buildVcf, 250); }));
+CF.concat('unit').forEach(k => $('#cf_' + k).addEventListener('input', () => { $('#cdSave').disabled = true; clearTimeout(vcfTimer); vcfTimer = setTimeout(buildVcf, 250); }));
 function saveContact() {
   if (!cardVcf) return;
+  rememberUnit();
   if (IOS) {                          // iOS zeigt die Kontaktkarte mit "Neuen Kontakt erstellen"
     const url = URL.createObjectURL(cardVcf);
     const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
@@ -1306,7 +1315,7 @@ $('#cdBack').onclick = () => { card = null; show('cam'); };
 $('#cdNext').onclick = () => { card = null; show('cam'); };
 $('#cdCrop').onclick = () => { if (card) openEditor(card, 'crop'); };
 $('#cdSave').onclick = saveContact;
-$('#cdShare').onclick = () => { if (cardVcf) shareFile(cardVcf, 'Kontakt'); };
+$('#cdShare').onclick = () => { rememberUnit(); if (cardVcf) shareFile(cardVcf, 'Kontakt'); };
 
 window.addEventListener('resize', () => { if (screen === 'edit') edResize(); });
 document.addEventListener('visibilitychange', () => {
